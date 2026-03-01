@@ -1,0 +1,15 @@
+# OpenClaw environment variables (contains secrets)
+.env
+*.env
+
+# OpenClaw runtime workspace data (state, history, files downloaded by agent)
+workspace/
+
+# Ignore all auto-generated config files and state databases (contains secrets, memories, skills)
+config/
+
+# Default ignored files
+node_modules/
+.DS_Store
+*.log
+/tmp/
