@@ -51,8 +51,8 @@ OPENCLAW_GATEWAY_TOKEN=generate-a-secure-token-here
 # 綁定設定 (預設 lan，可改 0.0.0.0 允許對外)
 OPENCLAW_GATEWAY_BIND=lan
 
-# API Key 設定 (如果是自架 API 可放測試長度字串)
-OPENAI_API_KEY=your_openai_api_key_here
+# API Key 設定 (OpenRouter)
+OPENROUTER_API_KEY=your_openrouter_api_key_here
 ```
 
 ### 第三步：建立 `docker-compose.yml`
@@ -66,7 +66,7 @@ services:
       HOME: /home/node
       TERM: xterm-256color
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
     volumes:
       - ./config:/home/node/.openclaw
       - ./workspace:/home/node/.openclaw/workspace
@@ -94,7 +94,7 @@ services:
       TERM: xterm-256color
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN}
       BROWSER: echo
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
     volumes:
       - ./config:/home/node/.openclaw
       - ./workspace:/home/node/.openclaw/workspace
@@ -105,7 +105,7 @@ services:
 ```
 
 ### 第四步：建立 `config/openclaw.json` (最關鍵！)
-這個設定檔解決了裝置配對 (Pairing) 以及自訂 Provider 格式崩潰的 Bug。以替換成自訂的 Qwen2 端點為例：
+這個設定檔解決了裝置配對 (Pairing) 以及自訂 Provider 格式崩潰的 Bug。以替換成 OpenRouter 的 Qwen3 Coder 為例：
 
 ```json
 {
@@ -119,20 +119,20 @@ services:
   "agents": {
     "defaults": {
       "model": {
-        "primary": "my-custom-llm/qwen2:7b"
+        "primary": "openrouter/qwen/qwen3-coder"
       }
     }
   },
   "models": {
     "providers": {
-      "my-custom-llm": {
-        "api": "openai-completions",
-        "baseUrl": "https://api.your-custom-llm-provider.com/v1",
-        "apiKey": "${OPENAI_API_KEY}",
+      "openrouter": {
+        "api": "openai-responses",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "apiKey": "${OPENROUTER_API_KEY}",
         "models": [
           {
-            "id": "qwen2:7b",
-            "name": "Qwen2 7B"
+            "id": "qwen/qwen3-coder",
+            "name": "Qwen3 Coder"
           }
         ]
       }
@@ -142,7 +142,9 @@ services:
 ```
 **避坑重點：**
 1. `"allowInsecureAuth": true`：Docker 下必加，否則無法登入 Dashboard，永遠卡在 Device Pairing。
-2. `"api": "openai-completions"`：如果您串接 `baseUrl` 自建的相容 API，請務必加上此行，否則 OpenClaw 將無法辨識 Request 格式，引發 `No API provider registered` 導致 Gateway 直接崩潰重啟。
+2. **API 格式差異 (`api` 參數)**：這是 OpenClaw 最容易出錯的地方！
+   - 如果您使用的是 **支援原生工具呼叫 (Tool Calling)** 的強大雲端 API（例如本範例的 `OpenRouter`）：必須設定為 `"api": "openai-responses"`。
+   - 如果您使用的是 **自建的、功能較陽春的開源模型端點**（例如自架的 vLLM、Ollama 或閹割版的 Colab 服務）：因為通常不支援複雜的函式呼叫格式，**必須**設定為 `"api": "openai-completions"`，否則 OpenClaw 將無法辨識 Request 格式，引發 `No API provider registered` 或 `Invalid option` 導致 Gateway 直接崩潰重啟。
 
 ### 第五步：啟動服務
 
@@ -206,13 +208,46 @@ docker compose exec openclaw-gateway node dist/index.js devices approve REQUEST-
   "channels": {
     "discord": {
       "enabled": true,
-      "token": "在此貼上您剛剛複製的_DISCORD_BOT_TOKEN"
+      "token": "在此貼上您剛剛複製的_DISCORD_BOT_TOKEN",
+      "allowFrom": ["*"],
+      "dmPolicy": "open",
+      "groupPolicy": "open"
     }
   },
   "agents": {
     // ...
 ```
+**避坑重點：** OpenClaw 預設的 Discord 安全策略極度嚴格（必須審核 Device Pairing 與 Guild 白名單）。加上 `allowFrom` 與 `dmPolicy/groupPolicy` 參數可以強制解鎖權限，讓機器人能直接回覆所有人的私訊與群組 @ 標記，**徹底解決「有收到訊息卻不回話」的 Bug。**
+
 6. **重啟生效**：存檔後執行 `docker compose restart openclaw-gateway`，機器人便會上線並可以開始與您傳送訊息！
+
+### 終極除錯兵器
+如果機器人依舊卡住或已讀不回，這些是官方內建的超強診斷指令（請在容器運行時執行）：
+
+**1. 檢查 Discord 網路連線與頻道權限狀態：**
+```bash
+docker compose exec openclaw-gateway node dist/index.js channels status --probe
+```
+**2. 檢查私訊配對卡關狀態：**
+```bash
+docker compose exec openclaw-gateway node dist/index.js pairing list
+```
+**3. 調閱 OpenClaw 最深層的大腦日誌 (看它到底有沒有想回話)：**
+```bash
+docker compose exec openclaw-gateway tail -n 100 /tmp/openclaw/openclaw-2026-03-01.log
+```
+
+### 第八步：啟動大腦初始化程序 (甦醒儀式)
+這是 OpenClaw 最有趣的地方！剛部署好的機器人是一張白紙（沒有記憶、沒有個性）。
+為了讓它「甦醒」，專案裡提供了一份初始化腳本範本：`workspace_template/BOOTSTRAP.md`。
+
+1. **複製甦醒腳本至工作區**：
+```bash
+cp workspace_template/BOOTSTRAP.md workspace/
+```
+2. **與它說話**：在 Discord 或 Dashboard 的聊天室中，對它發送第一則訊息。它會讀取工作區裡的 `BOOTSTRAP.md`，並主動向您搭話：「我剛醒來，我是誰？你是誰？」
+3. **建立人設**：您可以跟它一起討論它的名字、個性、口頭禪，甚至設定您的偏好。它會在討論完後，自動在 `workspace/` 底下生成屬於它的靈魂檔案 (`IDENTITY.md`, `USER.md`, `SOUL.md`)。
+4. **儀式完成**：當人設建立完畢，它會乖乖地把自己原本的 `BOOTSTRAP.md` 刪除，正式成為您的專屬 AI 助理！
 
 ---
 **Enjoy Your Fully-Containerized AI Agent!** 🦞

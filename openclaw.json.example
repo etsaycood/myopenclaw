@@ -9,13 +9,16 @@
   "channels": {
     "discord": {
       "enabled": true,
-      "token": "${DISCORD_BOT_TOKEN}"
+      "token": "${DISCORD_BOT_TOKEN}",
+      "allowFrom": ["*"],
+      "dmPolicy": "open",
+      "groupPolicy": "open"
     }
   },
   "agents": {
     "defaults": {
       "model": {
-        "primary": "my-custom-llm/qwen2:7b"
+        "primary": "openrouter/qwen/qwen3-coder"
       }
     }
   },
@@ -27,14 +30,14 @@
   },
   "models": {
     "providers": {
-      "my-custom-llm": {
-        "api": "openai-completions",
-        "baseUrl": "https://api.your-custom-llm-provider.com/v1",
-        "apiKey": "${OPENAI_API_KEY}",
+      "openrouter": {
+        "api": "openai-responses",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "apiKey": "${OPENROUTER_API_KEY}",
         "models": [
           {
-            "id": "qwen2:7b",
-            "name": "Qwen2 7B"
+            "id": "qwen/qwen3-coder",
+            "name": "Qwen3 Coder"
           }
         ]
       }
